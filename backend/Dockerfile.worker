@@ -1,0 +1,36 @@
+FROM eclipse-temurin:17-jdk-jammy
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        unzip curl ca-certificates python3 python3-pip gnupg && \
+    rm -rf /var/lib/apt/lists/*
+
+# Node 22 is required by REA (rea-agents).
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
+    apt-get install -y --no-install-recommends nodejs && \
+    rm -rf /var/lib/apt/lists/*
+
+# jadx and apktool are Apache-2.0; keep their versions pinned.
+ARG JADX_VERSION=1.5.0
+ARG APKTOOL_VERSION=2.9.3
+ARG REA_VERSION=7.0.0
+
+RUN curl -sSL -o /tmp/jadx.zip \
+      "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" && \
+    unzip -q /tmp/jadx.zip -d /opt/jadx && ln -s /opt/jadx/bin/jadx /usr/local/bin/jadx && \
+    curl -sSL -o /usr/local/bin/apktool \
+      "https://raw.githubusercontent.com/iBotPeaches/Apktool/v${APKTOOL_VERSION}/scripts/linux/apktool" && \
+    chmod +x /usr/local/bin/apktool
+
+# REA — MIT licensed. Pinned so analysis output stays reproducible.
+RUN npm install -g "rea-agents@${REA_VERSION}" && npm cache clean --force
+
+RUN useradd -u 1000 -m worker
+USER worker
+WORKDIR /home/worker
+
+ENV REA_NONINTERACTIVE=1 \
+    REA_TELEMETRY=0 \
+    HOME=/home/worker
+
+# No network at run time. Read-only rootfs. 2 vCPU / 4 GB limits.
+CMD ["python3", "-m", "workers.analyze.server"]
